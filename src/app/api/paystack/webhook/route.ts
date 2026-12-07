@@ -1355,7 +1355,7 @@ export async function POST(
           subscriptionCode,
           customerCode,
           customerEmail,
-          status: keepCancellation ? existing?.status : subscriptionStatus,
+          status: keepCancellation ? (existing?.status ?? "non-renewing") : subscriptionStatus,
           nextPaymentDate: keepCancellation
             ? existing?.nextPaymentDate ?? nextPaymentDate
             : nextPaymentDate,
