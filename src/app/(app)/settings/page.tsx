@@ -1587,7 +1587,7 @@ async function signOutAllDevices() {
       question:
         "How do subscriptions work?",
       answer:
-        "Open Settings, then Subscription, to upgrade with Paystack or cancel future recurring payments. Cancellation stops renewal and keeps your current paid access until the billing period ends.",
+        "Open Settings, then Subscription, to upgrade, cancel renewal, or continue billing through Paystack. A cancelled subscription can resume auto-renewal while it is still in its paid period; after it ends, start a new Pro checkout.",
     },
     {
       question:
@@ -2681,6 +2681,7 @@ async function signOutAllDevices() {
                     businessId={business?.id ?? ""}
                     isPaid={business?.plan === "pro" || business?.plan === "premium"}
                     isOwner={role === "owner"}
+                    onStartNew={() => void startUpgrade("pro")}
                   />
 
                   <div className="grid gap-4 md:grid-cols-2">
