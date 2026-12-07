@@ -171,7 +171,11 @@ export async function POST(req: Request) {
     // Persist only after Paystack confirms the change. Never remove Pro here;
     // the subscription.disable webhook handles the end of the paid period.
     await db.runTransaction(async (tx) => {
-      const current = await tx.get(subscriptionRef);
+      // Firestore requires all transaction reads before any writes.
+      const [current, freshBusiness] = await Promise.all([
+        tx.get(subscriptionRef),
+        tx.get(businessRef),
+      ]);
       if (!current.exists || current.data()?.subscriptionCode !== code) {
         throw new AuthError(409, "A newer subscription was detected. Please refresh billing.");
       }
@@ -187,15 +191,13 @@ export async function POST(req: Request) {
 
       // If Paystack says this is already fully disabled, do not keep Pro indefinitely
       // just because a webhook was missed.
-      if (ENDED.has(finalStatus)) {
-        const freshBusiness = await tx.get(businessRef);
-        if (freshBusiness.exists && (freshBusiness.data()?.plan === "pro" || freshBusiness.data()?.plan === "premium")) {
-          tx.update(businessRef, {
-            plan: "free",
-            planUpdatedAt: now,
-            planSource: "paystack:subscription-" + finalStatus,
-          });
-        }
+      if (ENDED.has(finalStatus) && freshBusiness.exists &&
+          (freshBusiness.data()?.plan === "pro" || freshBusiness.data()?.plan === "premium")) {
+        tx.update(businessRef, {
+          plan: "free",
+          planUpdatedAt: now,
+          planSource: "paystack:subscription-" + finalStatus,
+        });
       }
     });
 
