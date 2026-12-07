@@ -113,6 +113,7 @@ export function SubscriptionCancellation({
 
   const renewalDate = billingDate(subscription?.nextPaymentDate ?? null);
   const cancelled = subscription?.cancelled === true;
+  const ended = ["cancelled", "completed", "complete", "disabled"].includes(subscription?.status ?? "");
   const canCancel = isPaid && subscription?.canCancel === true;
   const stateLabel = cancelled
     ? "Renewal cancelled"
@@ -154,9 +155,10 @@ export function SubscriptionCancellation({
           )}
           {cancelled ? (
             <p>
-              Automatic payments have been stopped. Paid features remain available until the
-              subscription ends, after which your business returns to the Free plan.
-              Your financial records are not deleted.
+              {ended
+                ? "The subscription has ended, and future payments are stopped."
+                : "Automatic payments have been stopped. Paid features remain available until your current paid period ends, after which your business returns to the Free plan."}
+              {" "}Your financial records are not deleted.
             </p>
           ) : (
             <p>
@@ -175,10 +177,16 @@ export function SubscriptionCancellation({
         </p>
       )}
 
-      {!loading && !isPaid && (
+      {!loading && !isPaid && !subscription?.hasSubscription && (
         <p className="text-sm text-slate-600">
           You do not have a paid recurring subscription to cancel. A 14-day trial
           does not itself create automatic payments.
+        </p>
+      )}
+
+      {!loading && subscription?.hasSubscription && !subscription.providerConfigured && (
+        <p className="text-sm text-amber-800">
+          Paystack cancellation is not configured. Contact support to stop recurring charges.
         </p>
       )}
 
