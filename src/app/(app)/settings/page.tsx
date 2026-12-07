@@ -1587,7 +1587,7 @@ async function signOutAllDevices() {
       question:
         "How do subscriptions work?",
       answer:
-        "Open Settings and select Subscription to view the available plans and start an upgrade through Paystack.",
+        "Open Settings, then Subscription, to upgrade with Paystack or cancel future recurring payments. Cancellation stops renewal and keeps your current paid access until the billing period ends.",
     },
     {
       question:
