@@ -1433,7 +1433,7 @@ export async function POST(
             nextPaymentDate:
               getNextPaymentDate(
                 data
-              ),
+              ) ?? subscriptionDoc.data()?.nextPaymentDate ?? null,
 
             updatedAt:
               now,
