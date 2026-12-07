@@ -13,6 +13,32 @@ const PAYSTACK_PRO_PLAN_CODE =
 
 const PRO_AMOUNT = 300_000;
 
+/**
+ * Check Paystack before applying a cancellation event to a subscription
+ * that was resumed after a previous cancellation. Webhook delivery can lag
+ * behind an explicit customer reactivation.
+ */
+async function refreshedSubscriptionStatus(code: string): Promise<string> {
+  if (!PAYSTACK_SECRET) throw new Error("Paystack is not configured.");
+  const result = await fetch(
+    "https://api.paystack.co/subscription/" + encodeURIComponent(code),
+    {
+      headers: { Authorization: "Bearer " + PAYSTACK_SECRET },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    }
+  );
+  const body = await result.json().catch(() => null) as {
+    status?: boolean;
+    data?: { subscription_code?: string; status?: string };
+  } | null;
+  if (!result.ok || !body?.status ||
+      body.data?.subscription_code !== code || !body.data.status) {
+    throw new Error("Unable to confirm subscription status with Paystack; retry webhook.");
+  }
+  return body.data.status.trim().toLowerCase();
+}
+
 /*
  * ---------------------------------------------------------
  * Paystack signature verification
@@ -941,6 +967,13 @@ export async function POST(
       const subscription =
         subscriptionDoc.data();
 
+      if (subscription?.resumedAt && !subscription?.cancelRequestedAt) {
+        const liveStatus = await refreshedSubscriptionStatus(subscriptionCode);
+        if (["active", "attention"].includes(liveStatus)) {
+          return Response.json({ received: true, ignoredStaleCancellation: true });
+        }
+      }
+
       const businessId =
         subscription.businessId as
           | string
@@ -1425,7 +1458,16 @@ export async function POST(
           subscriptionsSnap
             .docs[0];
 
-        const subscriptionState = subscriptionDoc.data()?.status;
+        const currentData = subscriptionDoc.data();
+        const subscriptionState = currentData?.status;
+        // If renewal was turned back on after this event originated, the
+        // current Paystack status takes precedence over the stale webhook.
+        if (currentData?.resumedAt && !currentData?.cancelRequestedAt) {
+          const liveStatus = await refreshedSubscriptionStatus(subscriptionCode);
+          if (["active", "attention"].includes(liveStatus)) {
+            return Response.json({ received: true, ignoredStaleCancellation: true });
+          }
+        }
         // Webhook deliveries can be out of order: never re-open an ended subscription.
         if (!["cancelled", "completed", "complete", "disabled"].includes(subscriptionState)) {
           await subscriptionDoc.ref.update({
