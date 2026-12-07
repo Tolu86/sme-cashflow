@@ -68,9 +68,49 @@ export async function GET(req: Request) {
     // Only the business owner is permitted to manage payment agreements.
     await verifyRequest(req, businessId);
     const snap = await getAdminDb().doc("subscriptions/" + businessId).get();
-    return Response.json(sanitizedView(snap.exists ? snap.data() as SubscriptionRecord : undefined), {
-      headers: { "Cache-Control": "no-store" },
-    });
+    const saved = snap.exists ? snap.data() as SubscriptionRecord : undefined;
+
+    // A webhook can be delayed or missed. The local nextPaymentDate is a
+    // historical snapshot, NOT proof of a future charge.
+    let verified = false;
+    let resolved = saved;
+    if (PAYSTACK_SECRET && saved?.subscriptionCode) {
+      try {
+        const response = await fetch(
+          PAYSTACK_API + "/subscription/" + encodeURIComponent(saved.subscriptionCode),
+          {
+            headers: { Authorization: "Bearer " + PAYSTACK_SECRET },
+            cache: "no-store",
+            signal: AbortSignal.timeout(10000),
+          }
+        );
+        const result = await response.json().catch(() => null) as {
+          status?: boolean;
+          data?: ProviderSubscription;
+        } | null;
+        const provider = result?.data;
+        if (response.ok && result?.status && provider &&
+            provider.subscription_code === saved.subscriptionCode &&
+            (!saved.customerCode || !provider.customer?.customer_code ||
+              saved.customerCode === provider.customer.customer_code)) {
+          resolved = {
+            ...saved,
+            status: provider.status?.toLowerCase() ?? saved.status,
+            // An absent next_payment_date should not silently reinstate an old
+            // billing date and present it as an upcoming charge.
+            nextPaymentDate: provider.next_payment_date ?? null,
+          };
+          verified = true;
+        }
+      } catch {
+        // Preserve the stored snapshot but mark it as unverified in the UI.
+      }
+    }
+
+    return Response.json({
+      ...sanitizedView(resolved),
+      providerVerified: verified,
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return errorResponse(error);
   }
