@@ -1335,49 +1335,35 @@ export async function POST(
         ) ?? "active";
 
       /*
-       * Save subscription.
+       * Do not reactivate a non-renewing subscription when a delayed
+       * subscription.create webhook is delivered.
        */
+      const subscriptionRef = db.doc(`subscriptions/${businessId}`);
+      await db.runTransaction(async (tx) => {
+        const existingSnap = await tx.get(subscriptionRef);
+        const existing = existingSnap.data();
+        const keepCancellation =
+          existing?.subscriptionCode === subscriptionCode &&
+          (existing.cancelRequestedAt ||
+            ["non-renewing", "cancelled", "completed", "complete", "disabled"].includes(existing.status));
 
-      await db
-        .doc(
-          `subscriptions/${businessId}`
-        )
-        .set(
-          {
-            businessId,
-
-            userId,
-
-            plan: "pro",
-
-            paystackPlanCode:
-              PAYSTACK_PRO_PLAN_CODE,
-
-            subscriptionCode,
-
-            customerCode,
-
-            customerEmail,
-
-            status:
-              subscriptionStatus,
-
-            nextPaymentDate,
-
-            emailToken,
-
-            createdAt:
-              data.createdAt ??
-              data.created_at ??
-              now,
-
-            updatedAt:
-              now,
-          },
-          {
-            merge: true,
-          }
-        );
+        tx.set(subscriptionRef, {
+          businessId,
+          userId,
+          plan: "pro",
+          paystackPlanCode: PAYSTACK_PRO_PLAN_CODE,
+          subscriptionCode,
+          customerCode,
+          customerEmail,
+          status: keepCancellation ? (existing?.status ?? "non-renewing") : subscriptionStatus,
+          nextPaymentDate: keepCancellation
+            ? existing?.nextPaymentDate ?? nextPaymentDate
+            : nextPaymentDate,
+          emailToken,
+          createdAt: data.createdAt ?? data.created_at ?? now,
+          updatedAt: now,
+        }, { merge: true });
+      });
 
       console.log(
         `Paystack subscription stored for business ${businessId}`
@@ -1439,19 +1425,18 @@ export async function POST(
           subscriptionsSnap
             .docs[0];
 
-        await subscriptionDoc.ref
-          .update({
-            status:
-              "non-renewing",
-
+        const subscriptionState = subscriptionDoc.data()?.status;
+        // Webhook deliveries can be out of order: never re-open an ended subscription.
+        if (!["cancelled", "completed", "complete", "disabled"].includes(subscriptionState)) {
+          await subscriptionDoc.ref.update({
+            status: "non-renewing",
             nextPaymentDate:
-              getNextPaymentDate(
-                data
-              ),
-
-            updatedAt:
-              now,
+              getNextPaymentDate(data) ??
+              subscriptionDoc.data()?.nextPaymentDate ??
+              null,
+            updatedAt: now,
           });
+        }
       }
 
       return Response.json({

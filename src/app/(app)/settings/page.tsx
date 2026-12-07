@@ -1,6 +1,7 @@
 "use client";
 
 import { PageHeader } from "@/components/ui/page-header";
+import { SubscriptionCancellation } from "@/components/settings/subscription-cancellation";
 import { useEffect, useState, type ComponentType } from "react";
 import {
   Plus,
@@ -1586,7 +1587,7 @@ async function signOutAllDevices() {
       question:
         "How do subscriptions work?",
       answer:
-        "Open Settings and select Subscription to view the available plans and start an upgrade through Paystack.",
+        "Open Settings, then Subscription, to upgrade with Paystack or cancel future recurring payments. Cancellation stops renewal and keeps your current paid access until the billing period ends.",
     },
     {
       question:
@@ -2675,6 +2676,12 @@ async function signOutAllDevices() {
                       {planNotice}
                     </p>
                   )}
+
+                  <SubscriptionCancellation
+                    businessId={business?.id ?? ""}
+                    isPaid={business?.plan === "pro" || business?.plan === "premium"}
+                    isOwner={role === "owner"}
+                  />
 
                   <div className="grid gap-4 md:grid-cols-2">
                     {PLANS.filter(
