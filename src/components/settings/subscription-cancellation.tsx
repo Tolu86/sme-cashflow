@@ -13,6 +13,7 @@ interface SubscriptionStatus {
   cancelRequestedAt: number | null;
   canCancel: boolean;
   providerConfigured: boolean;
+  providerVerified?: boolean;
   message?: string;
 }
 
@@ -112,6 +113,10 @@ export function SubscriptionCancellation({
   }
 
   const renewalDate = billingDate(subscription?.nextPaymentDate ?? null);
+  const billingDateValue = subscription?.nextPaymentDate ? new Date(subscription.nextPaymentDate) : null;
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dateInPast = !!billingDateValue && Number.isFinite(billingDateValue.getTime()) && billingDateValue < todayStart;
   const cancelled = subscription?.cancelled === true;
   const ended = ["cancelled", "completed", "complete", "disabled"].includes(subscription?.status ?? "");
   const canCancel = isPaid && subscription?.canCancel === true;
@@ -149,8 +154,23 @@ export function SubscriptionCancellation({
           {renewalDate && (
             <p className="flex items-center gap-2">
               <CalendarClock size={16} aria-hidden="true" />
-              {cancelled ? "Scheduled end of paid period:" : "Next scheduled billing date:"}
+              {dateInPast
+                ? (cancelled ? "Recorded end-of-period date (past):" : "Last recorded billing date (past):")
+                : (cancelled ? "Scheduled end of paid period:" : "Next scheduled billing date:")}
               <strong className="font-semibold text-slate-900">{renewalDate}</strong>
+            </p>
+          )}
+          {dateInPast && (
+            <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900">
+              This date has already passed. It is not a confirmed upcoming charge.
+              Check Paystack for the latest invoice and payment status.
+            </p>
+          )}
+          {!loading && subscription.providerVerified === false && (
+            <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900">
+              Could not verify the latest subscription information with Paystack.
+              The details above may be an older record. Use Refresh billing status,
+              or check your Paystack subscription dashboard.
             </p>
           )}
           {cancelled ? (
