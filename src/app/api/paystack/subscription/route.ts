@@ -107,8 +107,24 @@ export async function GET(req: Request) {
       }
     }
 
+    const view = sanitizedView(resolved);
+    const liveStatus = resolved?.status?.toLowerCase() ?? "";
+    const liveNextDate = safeDate(resolved?.nextPaymentDate);
+    const hasFuturePeriod = liveNextDate !== null &&
+      Date.parse(liveNextDate) > Date.now();
+    const nonRenewing = liveStatus === "non-renewing";
+    const isEnded = ENDED.has(liveStatus);
+
     return Response.json({
-      ...sanitizedView(resolved),
+      ...view,
+      // Trust current Paystack status over old cancellation flags, but never
+      // claim renewal is verified when the provider request was unavailable.
+      cancelled: verified ? (nonRenewing || isEnded) : view.cancelled,
+      canCancel: verified
+        ? Boolean(saved?.subscriptionCode && ["active", "attention"].includes(liveStatus))
+        : false,
+      canResume: verified && nonRenewing && hasFuturePeriod,
+      canStartNew: verified && (isEnded || (nonRenewing && !hasFuturePeriod)),
       providerVerified: verified,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
@@ -248,7 +264,12 @@ export async function POST(req: Request) {
       cancelled: true,
       cancelRequestedAt: now,
       canCancel: false,
+      canResume: finalStatus === "non-renewing" &&
+        endDate !== null && Date.parse(endDate) > Date.now(),
+      canStartNew: ENDED.has(finalStatus) ||
+        (endDate !== null && Date.parse(endDate) <= Date.now()),
       providerConfigured: true,
+      providerVerified: true,
       message: ENDED.has(finalStatus)
         ? "Subscription cancelled. Your account is now on the Free plan."
         : "Automatic renewal has been turned off. You will not be charged again for this subscription.",
