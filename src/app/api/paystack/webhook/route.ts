@@ -1425,19 +1425,18 @@ export async function POST(
           subscriptionsSnap
             .docs[0];
 
-        await subscriptionDoc.ref
-          .update({
-            status:
-              "non-renewing",
-
+        const subscriptionState = subscriptionDoc.data()?.status;
+        // Webhook deliveries can be out of order: never re-open an ended subscription.
+        if (!["cancelled", "completed", "complete", "disabled"].includes(subscriptionState)) {
+          await subscriptionDoc.ref.update({
+            status: "non-renewing",
             nextPaymentDate:
-              getNextPaymentDate(
-                data
-              ) ?? subscriptionDoc.data()?.nextPaymentDate ?? null,
-
-            updatedAt:
-              now,
+              getNextPaymentDate(data) ??
+              subscriptionDoc.data()?.nextPaymentDate ??
+              null,
+            updatedAt: now,
           });
+        }
       }
 
       return Response.json({
