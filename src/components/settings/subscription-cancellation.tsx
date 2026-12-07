@@ -12,6 +12,8 @@ interface SubscriptionStatus {
   cancelled: boolean;
   cancelRequestedAt: number | null;
   canCancel: boolean;
+  canResume?: boolean;
+  canStartNew?: boolean;
   providerConfigured: boolean;
   providerVerified?: boolean;
   message?: string;
@@ -32,16 +34,20 @@ export function SubscriptionCancellation({
   businessId,
   isPaid,
   isOwner,
+  onStartNew,
 }: {
   businessId: string;
   isPaid: boolean;
   isOwner: boolean;
+  onStartNew: () => void;
 }) {
   const { user } = useAuth();
   const [subscription, setSubscription] = useState<SubscriptionStatus | null>(null);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [confirmingResume, setConfirmingResume] = useState(false);
+  const [resuming, setResuming] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -104,6 +110,33 @@ export function SubscriptionCancellation({
     }
   }
 
+  async function resumeRenewal() {
+    if (!user || !businessId || resuming || !subscription?.canResume) return;
+    setResuming(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch("/api/paystack/subscription/resume", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ businessId }),
+      });
+      const data = await response.json() as SubscriptionStatus & { error?: string };
+      if (!response.ok) throw new Error(data.error || "Could not resume billing.");
+      setSubscription(data);
+      setConfirmingResume(false);
+      setNotice(data.message || "Automatic renewal is enabled again.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to resume billing.");
+    } finally {
+      setResuming(false);
+    }
+  }
+
   if (!isOwner) {
     return (
       <p className="text-sm text-slate-600">
@@ -120,6 +153,10 @@ export function SubscriptionCancellation({
   const cancelled = subscription?.cancelled === true;
   const ended = ["cancelled", "completed", "complete", "disabled"].includes(subscription?.status ?? "");
   const canCancel = isPaid && subscription?.canCancel === true;
+  const canResume = isPaid && subscription?.canResume === true &&
+    subscription.providerVerified === true;
+  const canStartNew = subscription?.canStartNew === true &&
+    subscription.providerVerified === true;
   const stateLabel = cancelled
     ? "Renewal cancelled"
     : subscription?.status === "active" || subscription?.status === "attention"
@@ -221,6 +258,54 @@ export function SubscriptionCancellation({
           <ShieldCheck size={17} className="shrink-0" aria-hidden="true" />
           {notice}
         </p>
+      )}
+
+      {(canResume || canStartNew) && (
+        <div className="space-y-3 rounded-xl border border-emerald-200 bg-white p-4">
+          <div>
+            <h4 className="text-sm font-semibold text-slate-900">Continue billing</h4>
+            <p className="mt-1 text-sm leading-6 text-slate-600">
+              {canResume
+                ? "Restart automatic renewal of your existing Paystack Pro subscription. This keeps the same subscription, rather than creating a second one."
+                : "Your previous subscription has already ended or its billing period has passed. Start a new Pro checkout to continue paid service."}
+            </p>
+          </div>
+          {canResume && confirmingResume ? (
+            <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+              <p className="text-sm font-semibold text-slate-900">Enable future automatic charges?</p>
+              <p className="text-sm leading-6 text-slate-700">
+                By continuing, you authorize Paystack to resume automatic Pro subscription charges
+                according to its billing schedule. Your existing subscription will be re-enabled.
+                {renewalDate && !dateInPast
+                  ? " The next recorded billing date is " + renewalDate + "."
+                  : " Check your next payment date after enabling billing."}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" onClick={resumeRenewal} loading={resuming}>
+                  Confirm & continue billing
+                </Button>
+                <Button type="button" variant="secondary" disabled={resuming}
+                  onClick={() => setConfirmingResume(false)}>
+                  Keep billing cancelled
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {canResume && (
+                <Button type="button" disabled={resuming || submitting}
+                  onClick={() => { setConfirming(false); setConfirmingResume(true); setNotice(null); }}>
+                  Continue billing
+                </Button>
+              )}
+              {canStartNew && (
+                <Button type="button" onClick={onStartNew} disabled={resuming || submitting}>
+                  Start a new Pro subscription
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
       )}
 
       {confirming && canCancel ? (
