@@ -160,12 +160,7 @@ export async function POST(req: Request) {
       throw new AuthError(409, "This business has no active paid plan to cancel. Trials do not renew automatically.");
     }
 
-    if (subscription.cancelRequestedAt || (subscription.status && NO_RENEW.has(subscription.status))) {
-      return Response.json({
-        ...sanitizedView(subscription),
-        message: "Renewal is already disabled for this subscription.",
-      }, { headers: { "Cache-Control": "no-store" } });
-    }
+    // Verify the live Paystack state even when Firebase has an old cancellation flag.
 
     // Fetch from Paystack instead of trusting a client-supplied code/token.
     const code = subscription.subscriptionCode;
