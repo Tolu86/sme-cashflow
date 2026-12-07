@@ -120,6 +120,8 @@ export async function POST(req: Request) {
           status,
           cancelRequestedAt: FieldValue.delete(),
           cancelRequestedBy: FieldValue.delete(),
+          resumedAt: Date.now(),
+          resumedBy: uid,
           nextPaymentDate: validDate(provider.next_payment_date),
           updatedAt: Date.now(),
         });
